@@ -1,5 +1,14 @@
-export const ROUND_MS=180000;
+export const LEGACY_ROUND_MS=180000;
+export const ROUND_MS=600000;
 export const EPOCH=Date.UTC(2026,11,26)-9*3600000;
+// Roll over on an existing 3-minute boundary, preserving stored round IDs,
+// their original draw times and any purchased tickets.
+export const CUTOVER_AT=Date.UTC(2026,11,26,13,54);
+export const LEGACY_LAST_ROUND=(CUTOVER_AT-EPOCH)/LEGACY_ROUND_MS;
+const NEW_EPOCH=CUTOVER_AT-LEGACY_LAST_ROUND*ROUND_MS;
+export function roundSchedule(t=Date.now()){
+ return t<CUTOVER_AT?{epoch:EPOCH,interval:LEGACY_ROUND_MS}:{epoch:NEW_EPOCH,interval:ROUND_MS};
+}
 export const START=1000000;
 export const SEED_JACKPOT=2000000000;
 export const SCRATCH = [
@@ -8,8 +17,8 @@ export const SCRATCH = [
   {id:2000,name:"다이아 2000",price:2000,top:1000000000,total:5000000,odds:"1/5,000,000",overall:"1/2.8",rtp:"60.3%",colors:["#302c6c","#b2a7ff"],prizes:[1000000000,100000000,10000000,20000,4000,2000,0],counts:[1,3,25,13750,350000,1400000,3236221]}
 ];
 export const fmt=(v:number)=>Math.round(v).toLocaleString("ko-KR");
-export const roundAt=(t=Date.now())=>Math.max(1,Math.floor((t-EPOCH)/ROUND_MS)+1);
-export const closeAt=(r:number)=>EPOCH+r*ROUND_MS;
+export const roundAt=(t=Date.now())=>{const {epoch,interval}=roundSchedule(t);return Math.max(1,Math.floor((t-epoch)/interval)+1);};
+export const closeAt=(r:number)=>r<=LEGACY_LAST_ROUND?EPOCH+r*LEGACY_ROUND_MS:CUTOVER_AT+(r-LEGACY_LAST_ROUND)*ROUND_MS;
 export function ballColor(n:number){return n<=10?"gold":n<=20?"blue":n<=30?"coral":n<=40?"gray":"green";}
 export function rankTicket(nums:number[],winning:number[],bonus:number){
  const n=nums.filter(x=>winning.includes(x)).length;

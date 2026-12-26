@@ -1,5 +1,5 @@
 import {db} from "./db.ts";
-import {ROUND_MS,EPOCH,START,SEED_JACKPOT,SCRATCH,rankTicket,roundAt,closeAt} from "../lib/game.ts";
+import {roundSchedule,START,SEED_JACKPOT,SCRATCH,rankTicket,roundAt,closeAt} from "../lib/game.ts";
 const response=(data:unknown,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"no-store"}});
 type Player={id:string,nickname:string,balance:number,earned:number,spent:number,best:number,resets:number};
 type Order={id:string,player:string,round:number,tickets:string,qty:number,cost:number,created:number,settled:number,prize:number,wins:string};
@@ -65,20 +65,20 @@ async function state(id:string){
  const sales=(await db().prepare("SELECT COALESCE(SUM(cost),0) AS n, COALESCE(SUM(qty),0) AS q FROM lotto_orders WHERE round=?").bind(cur).first<{n:number,q:number}>())!;
  const pools=await Promise.all(SCRATCH.map(async s=>{await initPool(s.id);const p=(await db().prepare("SELECT * FROM scratch_pools WHERE type=?").bind(s.id).first<Pool>())!;const c=parse<number[]>(p.counts);return {type:s.id,series:p.series,remaining:c.reduce((a,b)=>a+b,0),topRemaining:c[0]};}));
  const currentQty=(await db().prepare("SELECT COALESCE(SUM(qty),0) AS n FROM lotto_orders WHERE player=? AND round=?").bind(id,cur).first<{n:number}>())!.n;
- return {me:{nickname:me.nickname,balance:me.balance,earned:me.earned,spent:me.spent,best:me.best,resets:me.resets,rank},board,last,orders,scratch,pools,round:cur,endsAt:closeAt(cur),serverTime:Date.now(),sales:sales.n,plays:sales.q,jackpot:(last[0]?.rollover??SEED_JACKPOT)+Math.floor(sales.n*.375),currentQty};
+ return {me:{nickname:me.nickname,balance:me.balance,earned:me.earned,spent:me.spent,best:me.best,resets:me.resets,rank},board,last,orders,scratch,pools,round:cur,endsAt:closeAt(cur),intervalMs:roundSchedule().interval,serverTime:Date.now(),sales:sales.n,plays:sales.q,jackpot:(last[0]?.rollover??SEED_JACKPOT)+Math.floor(sales.n*.375),currentQty};
 }
 export async function getGame(id:string){return response(await state(id));}
 export async function postGame(id:string,body:Record<string,unknown>){
   await player(id);const act=body.action;
   if(act==="nickname"){const nick=String(body.nickname??"").trim();if(nick.length<2||nick.length>18||/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(nick))return response({error:"닉네임은 일반 문자로 2~18자 입력하세요."},400);await db().prepare("UPDATE players SET nickname=? WHERE id=?").bind(nick,id).run();return response({ok:true});}
   if(act==="buy"){
-    const qty=Number(body.qty),r=roundAt();if(!Number.isSafeInteger(qty)||qty<1||qty>1000)return response({error:"한 요청은 1~1,000게임까지 가능합니다."},400);
-    if(Number(body.round)!==r||closeAt(r)-Date.now()<1500)return response({error:"판매가 마감되었습니다. 다음 회차를 확인하세요."},409);
+    const qty=Number(body.qty),now=Date.now(),r=roundAt(now),schedule=roundSchedule(now);if(!Number.isSafeInteger(qty)||qty<1||qty>1000)return response({error:"한 요청은 1~1,000게임까지 가능합니다."},400);
+    if(Number(body.round)!==r||closeAt(r)-Date.now()<1500)return response({error:"판매가 마감되었습니다. 다음 추첨을 확인하세요."},409);
     const tickets:Ticket[]=body.mode==="auto"?Array.from({length:qty},()=>({n:pick().sort((a,b)=>a-b),q:1})):validNums(body.nums)?[{n:[...body.nums].sort((a,b)=>a-b),q:qty}]:[];
     if(!tickets.length)return response({error:"번호 6개를 선택하세요."},400);
-    const order=uuid(),cost=1000*qty,now=Date.now();
+    const order=uuid(),cost=1000*qty;
     const batch=await db().batch([
-       db().prepare("INSERT INTO lotto_orders(id,player,round,tickets,qty,cost,created) SELECT ?,?,?,?,?,?,? FROM players WHERE id=? AND balance>=? AND CAST((unixepoch()*1000-?)/? AS INTEGER)+1=?").bind(order,id,r,JSON.stringify(tickets),qty,cost,now,id,cost,EPOCH,ROUND_MS,r),
+       db().prepare("INSERT INTO lotto_orders(id,player,round,tickets,qty,cost,created) SELECT ?,?,?,?,?,?,? FROM players WHERE id=? AND balance>=? AND CAST((unixepoch()*1000-?)/? AS INTEGER)+1=?").bind(order,id,r,JSON.stringify(tickets),qty,cost,now,id,cost,schedule.epoch,schedule.interval,r),
        db().prepare("UPDATE players SET balance=balance-?,spent=spent+? WHERE id=? AND EXISTS(SELECT 1 FROM lotto_orders WHERE id=? AND player=?)").bind(cost,cost,id,order,id)
     ]);
     if(!batch[0].meta.changes)return response({error:"잔액이 부족하거나 판매가 마감되었습니다."},409);
