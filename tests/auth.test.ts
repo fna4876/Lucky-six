@@ -6,6 +6,8 @@ import {mkdtempSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {once} from "node:events";
+import {DatabaseSync} from "node:sqlite";
+import {roundAt,closeAt} from "../lib/game.ts";
 process.env.DB_PATH=":memory:";
 const {verifyGoogleIdToken}=await import("../server/auth.ts");
 const {privateKey,publicKey}=generateKeyPairSync("rsa",{modulusLength:2048});
@@ -28,13 +30,21 @@ test("Guest sessions, profile, virtual-money purchase and CSRF protection",async
  let errors="";child.stderr.on("data",d=>errors+=String(d));t.after(async()=>{if(child.exitCode===null){child.kill();await once(child,"exit")}rmSync(dir,{recursive:true,force:true})});
  let ready=false;for(let i=0;i<80;i++){try{if((await fetch(origin+"/healthz")).ok){ready=true;break}}catch{}await new Promise(r=>setTimeout(r,50));}
  assert.ok(ready,errors);
+ // Seed only the isolated temporary database to test ten real response rows
+ // and exact newest-first order; never create synthetic production draws.
+ const seed=new DatabaseSync(db);
+ seed.exec("PRAGMA busy_timeout=5000");
+ const current=roundAt();
+ const insert=seed.prepare("INSERT INTO rounds(id,numbers,bonus,sales,prizes,winners,rollover,drawn) VALUES(?,?,?,?,?,?,?,?)");
+ for(let i=1;i<=12;i++)insert.run(current-i,"[1,2,3,4,5,6]",7,0,"[0,0,0,0,50000,5000]","[0,0,0,0,0,0]",2000000000,closeAt(current-i));
+ seed.close();
  const call=(path:string,opt:RequestInit={})=>fetch(origin+path,{redirect:"manual",...opt});
  assert.equal((await call("/api/game")).status,401);
  assert.equal((await call("/api/auth/guest",{method:"POST",headers:{Origin:"https://other.example"}})).status,403);
  const create=async()=>{const r=await call("/api/auth/guest",{method:"POST",headers:{Origin:origin}});assert.equal(r.status,200);const c=r.headers.get("set-cookie")!;assert.match(c,/HttpOnly/);assert.match(c,/SameSite=Lax/);return c.split(";")[0]};
  const a=await create(),b=await create();assert.notEqual(a,b);
  const get=async(cookie:string)=>(await call("/api/game",{headers:{Cookie:cookie}})).json();
- const a1=await get(a),b1=await get(b);assert.equal(a1.me.balance,1000000);assert.equal(b1.me.balance,1000000);assert.ok(a1.me.nickname.length>=2);assert.ok(b1.me.nickname.length>=2);
+ const a1=await get(a),b1=await get(b);assert.equal(a1.last.length,10);assert.deepEqual(a1.last.map((r:{id:number})=>r.id),Array.from({length:10},(_,i)=>current-i-1));assert.deepEqual(a1.last[0].numbers,[1,2,3,4,5,6]);assert.equal(a1.last[0].bonus,7);assert.equal(a1.me.balance,1000000);assert.equal(b1.me.balance,1000000);assert.ok(a1.me.nickname.length>=2);assert.ok(b1.me.nickname.length>=2);
  const post=async(cookie:string,body:unknown)=>call("/api/game",{method:"POST",headers:{Cookie:cookie,Origin:origin,"Content-Type":"application/json"},body:JSON.stringify(body)});
  assert.equal((await post(a,{action:"nickname",nickname:"테스트토끼"})).status,200);
  assert.equal((await get(a)).me.nickname,"테스트토끼");

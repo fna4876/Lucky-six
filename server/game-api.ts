@@ -59,7 +59,7 @@ async function state(id:string){
  const me=(await db().prepare("SELECT * FROM players WHERE id=?").bind(id).first<Player>())!;
  const board=(await db().prepare("SELECT id,nickname,balance,best FROM players ORDER BY balance DESC,id LIMIT 50").all<Player>()).results.map((x,i)=>({rank:i+1,me:x.id===id,nickname:x.nickname,balance:x.balance,best:x.best}));
  const rank=(await db().prepare("SELECT COUNT(*) AS n FROM players WHERE balance>? OR (balance=? AND id<?)").bind(me.balance,me.balance,id).first<{n:number}>())!.n+1;
- const last=(await db().prepare("SELECT * FROM rounds WHERE id<? ORDER BY id DESC LIMIT 8").bind(cur).all<Round>()).results.map(x=>({...x,numbers:parse<number[]>(x.numbers),prizes:parse<number[]>(x.prizes),winners:parse<number[]>(x.winners)}));
+ const last=(await db().prepare("SELECT * FROM rounds WHERE id<? ORDER BY id DESC LIMIT 10").bind(cur).all<Round>()).results.map(x=>({...x,numbers:parse<number[]>(x.numbers),prizes:parse<number[]>(x.prizes),winners:parse<number[]>(x.winners)}));
  const orders=(await db().prepare("SELECT * FROM lotto_orders WHERE player=? ORDER BY created DESC LIMIT 80").bind(id).all<Order>()).results.map(o=>({...o,tickets:parse<Ticket[]>(o.tickets).slice(0,10),wins:parse<number[]>(o.wins)}));
  const scratch=(await db().prepare("SELECT * FROM scratch_orders WHERE player=? ORDER BY created DESC LIMIT 60").bind(id).all<ScratchOrder>()).results.map(o=>({id:o.id,type:o.type,qty:o.qty,cost:o.cost,created:o.created,claimed:!!o.claimed,total:o.claimed?o.total:null,prizes:o.claimed?parse<number[]>(o.prizes):[]}));
  const sales=(await db().prepare("SELECT COALESCE(SUM(cost),0) AS n, COALESCE(SUM(qty),0) AS q FROM lotto_orders WHERE round=?").bind(cur).first<{n:number,q:number}>())!;

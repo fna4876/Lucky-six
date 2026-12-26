@@ -26,3 +26,18 @@
 .google-login,.guest-login{width:100%;display:flex;align-items:center;justify-content:center;gap:12px;min-height:50px;border-radius:10px;font-size:1rem;font-weight:700}
 .google-login{background:#fff;color:#29313a;border:1px solid #e0e0e0}.google-g{font-size:1.3rem;font-weight:900;color:#4285f4}
 .auth-panel p.auth-note{font-size:.81rem;color:var(--muted)}.auth-panel p.auth-disclaimer{border-top:1px solid var(--line);padding-top:15px;display:flex;align-items:center;gap:7px;font-size:.78rem}.auth-disclaimer svg{color:var(--green);flex-shrink:0}.profile-signout{align-self:flex-start;margin-top:12px}
+
+/* Recent recorded draws, compact toggle below the current result. */
+.recent-draws{border-top:1px solid #2b3b51;background:#101827}
+.recent-draws summary{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:48px;padding:12px 20px;color:#d2dff0;font-size:.88rem;font-weight:700;list-style:none;cursor:pointer;user-select:none}
+.recent-draws summary::-webkit-details-marker{display:none}
+.recent-draws summary::marker{content:""}
+.recent-draws summary:focus-visible{outline:2px solid var(--gold2);outline-offset:-3px}
+.recent-draws summary svg{color:var(--gold2);flex-shrink:0;transition:transform .2s}
+.recent-draws[open] summary svg{transform:rotate(180deg)}
+.recent-draw-list{list-style:none;margin:0;padding:0 20px 10px}
+.recent-draw-row{display:flex;align-items:center;gap:12px;padding:9px 0;min-height:44px;border-top:1px solid #26354b}
+.recent-position{flex:0 0 24px;color:#9eb0c6;text-align:center;font-weight:750;font-variant-numeric:tabular-nums}
+.recent-draw-row .ballrow{flex-wrap:nowrap;gap:5px}
+.recent-missing{color:var(--muted);font-size:.8rem}
+@media(max-width:430px){.recent-draws summary{padding-inline:12px}.recent-draw-list{padding-inline:12px}.recent-draw-row{gap:7px}.recent-position{flex-basis:18px}.recent-draw-row .ballrow{gap:4px}.recent-draw-row .ball.small{width:clamp(23px,7.3vw,31px);font-size:.76rem}.recent-draw-row .bonusplus{font-size:.85rem;margin:0}}

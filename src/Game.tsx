@@ -1,6 +1,6 @@
 "use client";
 import {useState,useEffect,useRef,useCallback} from "react";
-import {Ticket,Wallet,Trophy,History,Coins,Clock,Shuffle,Check,Settings,RotateCcw,Menu,GlassWater,Volume2,VolumeX,Plus,Minus,ShieldCheck,Layers,Star,Sparkles,RefreshCw,UserRound,LogOut,UserPlus} from "lucide-react";
+import {Ticket,Wallet,Trophy,History,Coins,Clock,Shuffle,Check,Settings,RotateCcw,Menu,GlassWater,Volume2,VolumeX,Plus,Minus,ShieldCheck,Layers,Star,Sparkles,RefreshCw,UserRound,LogOut,UserPlus,ChevronDown} from "lucide-react";
 import {SCRATCH,fmt,ballColor,START} from "../lib/game";
 
 type BallNum={n:number[],q:number};
@@ -114,6 +114,12 @@ export default function Game(){
         <div className="stage-top"><div><small>현재 예상 1등 상금</small><div className="jackpot">{fmt(d?.jackpot??2000000000)}<em> 원</em></div></div><div className="time-box"><small>다음 추첨까지</small><strong>{d?<ClockText ends={d.endsAt} offset={offset}/>:"--:--"}</strong></div></div>
         <div className="machine-wrap"><div className="machine-back grid-lines"/><div className="machine-label"><span className="live-dot"/> {spinning?"추첨 재연 중":"45 BALLS"}</div><Machine spinning={spinning} reveal={reveal}/><div className="machine-caption">3D 물리 애니메이션 · 서버 공통 난수 추첨</div></div>
         <div className="resultbar"><div><small>직전 당첨번호</small>{!latest&&<strong>추첨 대기</strong>}</div><div className="draw-balls">{spinning? <>{Array.from({length:7},(_,i)=>reveal[i]!==undefined?<Ball key={i} n={reveal[i]} size="small"/>:<span className="ball blank small" key={i}>·</span>)}</>:latest?<BallRow nums={latest.numbers} bonus={latest.bonus}/>:<div className="ballrow">{Array.from({length:7},(_,i)=><span className="ball blank small" key={i}>·</span>)}</div>}</div><button className="quiet" disabled={!latest||spinning} onClick={()=>latest&&animate(latest)}><RotateCcw size={16}/> 추첨 보기</button></div>
+        <details className="recent-draws">
+         <summary><span>최근 당첨번호 10개</span><ChevronDown size={18} aria-hidden="true"/></summary>
+         <ol className="recent-draw-list" aria-label="최신 당첨번호 순서">
+          {Array.from({length:10},(_,i)=>{const draw=d?.last[i];return <li key={i} className="recent-draw-row"><span className="recent-position">{i+1}</span>{draw?<BallRow nums={draw.numbers} bonus={draw.bonus} size="small"/>:<span className="recent-missing">추첨 기록 없음</span>}</li>})}
+         </ol>
+        </details>
        </section>
        <div className="statbar"><div><Ticket size={20}/><span>현재 판매량<button tabIndex={-1}>{fmt(d?.plays||0)} 게임</button></span></div><div><Wallet size={20}/><span>내 구매 수<button tabIndex={-1}>{fmt(d?.currentQty||0)} 게임</button></span></div><div><Trophy size={20}/><span>내 자산 순위<button tabIndex={-1}>{d?d.me.rank+"위":"—"}</button></span></div></div>
       </div>
