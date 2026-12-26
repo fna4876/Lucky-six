@@ -41,3 +41,17 @@
 .recent-draw-row .ballrow{flex-wrap:nowrap;gap:5px}
 .recent-missing{color:var(--muted);font-size:.8rem}
 @media(max-width:430px){.recent-draws summary{padding-inline:12px}.recent-draw-list{padding-inline:12px}.recent-draw-row{gap:7px}.recent-position{flex-basis:18px}.recent-draw-row .ballrow{gap:4px}.recent-draw-row .ball.small{width:clamp(23px,7.3vw,31px);font-size:.76rem}.recent-draw-row .bonusplus{font-size:.85rem;margin:0}}
+
+/* Large server-result ball reveal, layered above the existing machine. */
+.draw-spotlight{position:absolute;inset:0;z-index:2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;pointer-events:none;background:radial-gradient(ellipse at center,#0b1723e6 0%,#0b1625c7 37%,#0a142246 75%);color:#edf3fc}
+.spotlight-kicker{display:flex;align-items:center;gap:8px;font-size:.76rem;font-weight:750;letter-spacing:.045em;color:#c4d4e5;text-shadow:0 2px 6px #07131a}
+.spotlight-label{color:#edf2fa;font-size:1rem;font-weight:750;line-height:1.2}
+.spotlight-label.is-bonus{color:#f8d381}
+.spotlight-ball{position:relative;display:grid;place-items:center;width:clamp(112px,15vw,166px);aspect-ratio:1;border-radius:50%;color:#101a29;background:radial-gradient(circle at 31% 26%,#fff 0%,color-mix(in srgb,var(--b) 58%,white) 17%,var(--b) 37%,var(--b) 64%,color-mix(in srgb,var(--b) 55%,#162133) 88%,#182437 100%);box-shadow:0 0 32px color-mix(in srgb,var(--b) 40%,transparent),0 13px 25px #020811b3,inset 0 0 3px #fff9;font-size:clamp(50px,7.1vw,78px);font-weight:900;letter-spacing:-.06em;font-variant-numeric:tabular-nums;line-height:1;animation:ball-pop .38s cubic-bezier(.2,.78,.25,1.25);border:1px solid #ffffff60}
+.spotlight-ball span{transform:translateX(-.025em);text-shadow:0 1px 1px #ffffff46}
+.spotlight-wait{min-height:145px;display:grid;place-content:center;justify-items:center;gap:16px;color:#e6edf7;font-size:.95rem}
+.spotlight-loader{width:44px;height:44px;border-radius:50%;border:3px solid #e5bd5f3d;border-top-color:var(--gold2);animation:spotlight-spin .75s linear infinite}
+@keyframes ball-pop{from{transform:scale(.45) translateY(-28px);opacity:.2}to{transform:scale(1) translateY(0);opacity:1}}
+@keyframes spotlight-spin{to{transform:rotate(360deg)}}
+@media(max-width:760px){.draw-spotlight{gap:10px}.spotlight-ball{width:122px;font-size:60px}.spotlight-kicker{font-size:.7rem}.spotlight-label{font-size:.9rem}}
+@media(prefers-reduced-motion:reduce){.spotlight-ball,.spotlight-loader{animation:none}}

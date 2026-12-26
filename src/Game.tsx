@@ -13,6 +13,15 @@ const nav=[{id:"lotto",name:"로또 6/45",icon:Ticket},{id:"scratch",name:"스�
 type Tab=typeof nav[number]["id"];
 function Ball({n,size="normal",chosen=false}:{n:number,size?:string,chosen?:boolean}){return <span className={"ball "+ballColor(n)+" "+size+(chosen?" chosen":"")}>{n}</span>}
 function BallRow({nums,bonus,size="small"}:{nums:number[],bonus?:number,size?:string}){return <div className="ballrow">{nums.map((n,i)=><Ball key={i} n={n} size={size}/>)}{bonus!==undefined&&<><span className="bonusplus">+</span><Ball n={bonus} size={size}/></>}</div>}
+// The spotlight never chooses a number: it only displays the current server result.
+function DrawSpotlight({reveal,live}:{reveal:number[],live:boolean}){
+ const n=reveal.at(-1),bonus=reveal.length===7;
+ return <div className="draw-spotlight" role="status" aria-live="polite" aria-atomic="true">
+  <span className="spotlight-kicker"><span className="live-dot"/>{live?"실시간 추첨":"추첨 다시보기"}</span>
+  {n===undefined?<div className="spotlight-wait" aria-label="당첨 공 추첨 중"><span className="spotlight-loader"/><strong>공을 섞는 중...</strong></div>:
+   <><span className={"spotlight-label "+(bonus?"is-bonus":"")}>{bonus?"보너스 번호":`당첨번호 ${reveal.length} / 6`}</span><div className={"spotlight-ball "+ballColor(n)} key={n} aria-label={`${n}번 공`}><span>{n}</span></div></>}
+ </div>
+}
 function ClockText({ends,offset}:{ends:number,offset:number}){const [now,setNow]=useState(Date.now());useEffect(()=>{const t=setInterval(()=>setNow(Date.now()),250);return()=>clearInterval(t)},[]);let s=Math.max(0,Math.ceil((ends-now-offset)/1000));return <>{String(Math.floor(s/60)).padStart(2,"0")}<span>:</span>{String(s%60).padStart(2,"0")}</>}
 function localDate(n:number){return new Date(n).toLocaleString("ko-KR",{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"});}
 
@@ -62,12 +71,33 @@ function ScratchFoil({onReveal,disabled}:{onReveal:()=>void,disabled:boolean}){
  return <div className="foil" aria-label="스크래치 긁기"><div className="foil-under"><Sparkles size={31}/><strong>당첨 결과</strong><span>긁어서 공개하세요</span></div><canvas width={600} height={220} ref={ref} onPointerDown={e=>{drag.current=true;e.currentTarget.setPointerCapture(e.pointerId);scrape(e)}} onPointerMove={e=>{if(drag.current)scrape(e)}} onPointerUp={()=>drag.current=false} onPointerCancel={()=>drag.current=false}/><div className="foil-progress"><i style={{width:Math.min(100,progress*2.4)+"%"}}/></div></div>;
 }
 export default function Game(){
- const [data,setData]=useState<State|null>(null),[tab,setTab]=useState<Tab>("lotto"),[err,setErr]=useState(""),[message,setMessage]=useState(""),[busy,setBusy]=useState(false),[auth,setAuth]=useState(false),[authReady,setAuthReady]=useState(false),[googleEnabled,setGoogleEnabled]=useState(false),[provider,setProvider]=useState<"google"|"guest"|null>(null),[loginError,setLoginError]=useState(""),[loginBusy,setLoginBusy]=useState(false),[selected,setSelected]=useState<number[]>([]),[mode,setMode]=useState<"manual"|"auto">("auto"),[qty,setQty]=useState(5),[scratchType,setScratchType]=useState(1000),[scratchQty,setScratchQty]=useState(1),[activeScratch,setActiveScratch]=useState<string|null>(null),[scratchResult,setScratchResult]=useState<{prizes:number[],total:number}|null>(null),[nick,setNick]=useState<string|null>(null),[profileError,setProfileError]=useState(""),[spinning,setSpinning]=useState(false),[reveal,setReveal]=useState<number[]>([]),[offset,setOffset]=useState(0),[sound,setSound]=useState(false),[history,setHistory]=useState<"lotto"|"scratch">("lotto");
+ const [data,setData]=useState<State|null>(null),[tab,setTab]=useState<Tab>("lotto"),[err,setErr]=useState(""),[message,setMessage]=useState(""),[busy,setBusy]=useState(false),[auth,setAuth]=useState(false),[authReady,setAuthReady]=useState(false),[googleEnabled,setGoogleEnabled]=useState(false),[provider,setProvider]=useState<"google"|"guest"|null>(null),[loginError,setLoginError]=useState(""),[loginBusy,setLoginBusy]=useState(false),[selected,setSelected]=useState<number[]>([]),[mode,setMode]=useState<"manual"|"auto">("auto"),[qty,setQty]=useState(5),[scratchType,setScratchType]=useState(1000),[scratchQty,setScratchQty]=useState(1),[activeScratch,setActiveScratch]=useState<string|null>(null),[scratchResult,setScratchResult]=useState<{prizes:number[],total:number}|null>(null),[nick,setNick]=useState<string|null>(null),[profileError,setProfileError]=useState(""),[spinning,setSpinning]=useState(false),[drawLive,setDrawLive]=useState(false),[reveal,setReveal]=useState<number[]>([]),[offset,setOffset]=useState(0),[sound,setSound]=useState(false),[history,setHistory]=useState<"lotto"|"scratch">("lotto");
  const lastRound=useRef<number|null>(null),interval=useRef<ReturnType<typeof setInterval>|null>(null),refreshing=useRef(false),abortPurchase=useRef(false),soundRef=useRef(false);soundRef.current=sound;
  function beep(){if(!soundRef.current)return;try{let Audio=window.AudioContext;let ac=new Audio(),o=ac.createOscillator(),g=ac.createGain();o.type="sine";o.frequency.value=680;g.gain.value=.035;o.connect(g);g.connect(ac.destination);o.start();g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+.14);o.stop(ac.currentTime+.16);setTimeout(()=>ac.close(),200);}catch{}}
- const animate=useCallback((r:Round)=>{if(interval.current)clearInterval(interval.current);setReveal([]);setSpinning(true);let i=0;const nums=[...r.numbers,r.bonus];interval.current=setInterval(()=>{i++;setReveal(nums.slice(0,i));beep();if(i>=nums.length){if(interval.current)clearInterval(interval.current);setSpinning(false);}},430);},[]);
- const refresh=useCallback(async()=>{if(refreshing.current)return;refreshing.current=true;try{const res=await fetch("/api/game",{cache:"no-store"});const json=await res.json() as State & {error?:string};if(res.status===401){setData(null);setAuth(true);setAuthReady(true);return}if(!res.ok)throw Error(json.error);setAuth(false);setAuthReady(true);setData(json);setOffset(json.serverTime-Date.now());setErr("");const r=json.last?.[0];if(r){if(lastRound.current!==null&&lastRound.current!==r.id)animate(r);lastRound.current=r.id;}}catch(e){setErr(e instanceof Error?e.message:"연결을 확인하세요.");}finally{refreshing.current=false;}},[animate]);
- useEffect(()=>{refresh();const t=setInterval(()=>{if(document.visibilityState==="visible")void refresh()},8000);return()=>{clearInterval(t);if(interval.current)clearInterval(interval.current)}},[refresh]);
+ const animate=useCallback((r:Round,live=false)=>{
+  if(interval.current)clearInterval(interval.current);
+  setDrawLive(live);setReveal([]);setSpinning(true);let i=0;const nums=[...r.numbers,r.bonus];
+  interval.current=setInterval(()=>{
+   if(i<nums.length){i++;setReveal(nums.slice(0,i));beep();}
+   else{if(interval.current)clearInterval(interval.current);interval.current=null;setSpinning(false);setReveal([]);}
+  },1250);
+ },[]);
+ const refresh=useCallback(async()=>{if(refreshing.current)return;refreshing.current=true;try{const res=await fetch("/api/game",{cache:"no-store"});const json=await res.json() as State & {error?:string};if(res.status===401){setData(null);setAuth(true);setAuthReady(true);return}if(!res.ok)throw Error(json.error);setAuth(false);setAuthReady(true);setData(json);setOffset(json.serverTime-Date.now());setErr("");const r=json.last?.[0];if(r){if(lastRound.current!==null&&lastRound.current!==r.id)animate(r,true);lastRound.current=r.id;}}catch(e){setErr(e instanceof Error?e.message:"연결을 확인하세요.");}finally{refreshing.current=false;}},[animate]);
+ useEffect(()=>{
+  void refresh();
+  const visible=()=>{if(document.visibilityState==="visible")void refresh()};
+  const t=setInterval(visible,8000);
+  document.addEventListener("visibilitychange",visible);
+  return()=>{clearInterval(t);document.removeEventListener("visibilitychange",visible);if(interval.current)clearInterval(interval.current)};
+ },[refresh]);
+ // Fetch at the server's draw boundary rather than waiting up to eight seconds
+ // for the regular state poll. The normal poll remains as a network fallback.
+ useEffect(()=>{
+  if(!data?.endsAt)return;
+  const delay=Math.max(300,data.endsAt-(Date.now()+offset)+150);
+  const timer=setTimeout(()=>{if(document.visibilityState==="visible")void refresh()},delay);
+  return()=>clearTimeout(timer);
+ },[data?.endsAt,offset,refresh]);
  useEffect(()=>{fetch("/api/auth/status",{cache:"no-store"}).then(r=>r.json()).then(j=>{setGoogleEnabled(!!j.googleEnabled);setProvider(j.provider??null)}).catch(()=>{});const code=new URLSearchParams(location.search).get("auth_error");if(code){setLoginError(code==="google_unconfigured"?"Google 로그인을 아직 설정하지 않았습니다.":code==="google_cancelled"?"로그인이 취소되었습니다.":"Google 로그인에 실패했습니다. 다시 시도해 주세요.");window.history.replaceState(null,"",location.pathname);}},[]);
  async function enterGuest(){if(loginBusy)return;setLoginBusy(true);setLoginError("");try{const r=await fetch("/api/auth/guest",{method:"POST"});if(!r.ok)throw Error("게스트 입장에 실패했습니다.");const j=await r.json();setProvider(j.provider);location.assign("/");}catch(e){setLoginError(e instanceof Error?e.message:"입장 실패");setLoginBusy(false)}}
  async function signOut(){if(provider==="guest"&&!confirm("게스트에서 로그아웃하면 이 게스트의 자산과 기록에 다시 접근하지 못할 수 있어요. 로그아웃할까요?"))return;try{const r=await fetch("/api/auth/logout",{method:"POST"});if(!r.ok)throw Error("로그아웃에 실패했습니다.");location.assign("/");}catch(e){setProfileError(e instanceof Error?e.message:"로그아웃 실패")}}
@@ -111,13 +141,13 @@ export default function Game(){
      <div className="lotto-layout">
       <div className="lotto-left">
        <section className="stage panel">
-        <div className="stage-top"><div><small>현재 예상 1등 상금</small><div className="jackpot">{fmt(d?.jackpot??2000000000)}<em> 원</em></div></div><div className="time-box"><small>다음 추첨까지</small><strong>{d?<ClockText ends={d.endsAt} offset={offset}/>:"--:--"}</strong></div></div>
-        <div className="machine-wrap"><div className="machine-back grid-lines"/><div className="machine-label"><span className="live-dot"/> {spinning?"추첨 재연 중":"45 BALLS"}</div><Machine spinning={spinning} reveal={reveal}/><div className="machine-caption">3D 물리 애니메이션 · 서버 공통 난수 추첨</div></div>
-        <div className="resultbar"><div><small>직전 당첨번호</small>{!latest&&<strong>추첨 대기</strong>}</div><div className="draw-balls">{spinning? <>{Array.from({length:7},(_,i)=>reveal[i]!==undefined?<Ball key={i} n={reveal[i]} size="small"/>:<span className="ball blank small" key={i}>·</span>)}</>:latest?<BallRow nums={latest.numbers} bonus={latest.bonus}/>:<div className="ballrow">{Array.from({length:7},(_,i)=><span className="ball blank small" key={i}>·</span>)}</div>}</div><button className="quiet" disabled={!latest||spinning} onClick={()=>latest&&animate(latest)}><RotateCcw size={16}/> 추첨 보기</button></div>
+        <div className="stage-top"><div><small>현재 예상 1등 상금</small><div className="jackpot">{fmt(d?.jackpot??2000000000)}<em> 원</em></div></div><div className="time-box"><small>{spinning&&drawLive?"추첨 진행 중":"다음 추첨까지"}</small><strong>{spinning&&drawLive?"추첨 중":d?<ClockText ends={d.endsAt} offset={offset}/>:"--:--"}</strong></div></div>
+        <div className="machine-wrap"><div className="machine-back grid-lines"/><div className="machine-label"><span className="live-dot"/> {spinning?(drawLive?"실시간 추첨 중":"추첨 재연 중"):"45 BALLS"}</div><Machine spinning={spinning} reveal={reveal}/>{spinning&&<DrawSpotlight reveal={reveal} live={drawLive}/>}<div className="machine-caption">3D 물리 애니메이션 · 서버 공통 난수 추첨</div></div>
+        <div className="resultbar"><div><small>{spinning?"당첨번호":"직전 당첨번호"}</small>{!latest&&<strong>추첨 대기</strong>}</div><div className="draw-balls">{spinning? <>{Array.from({length:6},(_,i)=>reveal[i]!==undefined?<Ball key={i} n={reveal[i]} size="small"/>:<span className="ball blank small" key={i}>·</span>)}<span className="bonusplus">+</span>{reveal[6]!==undefined?<Ball n={reveal[6]} size="small"/>:<span className="ball blank small">·</span>}</>:latest?<BallRow nums={latest.numbers} bonus={latest.bonus}/>:<div className="ballrow">{Array.from({length:7},(_,i)=><span className="ball blank small" key={i}>·</span>)}</div>}</div><button className="quiet" disabled={!latest||spinning} onClick={()=>latest&&animate(latest)}><RotateCcw size={16}/> 추첨 보기</button></div>
         <details className="recent-draws">
          <summary><span>최근 당첨번호 10개</span><ChevronDown size={18} aria-hidden="true"/></summary>
          <ol className="recent-draw-list" aria-label="최신 당첨번호 순서">
-          {Array.from({length:10},(_,i)=>{const draw=d?.last[i];return <li key={i} className="recent-draw-row"><span className="recent-position">{i+1}</span>{draw?<BallRow nums={draw.numbers} bonus={draw.bonus} size="small"/>:<span className="recent-missing">추첨 기록 없음</span>}</li>})}
+          {Array.from({length:10},(_,i)=>{const draw=d?.last[i+(spinning&&drawLive?1:0)];return <li key={i} className="recent-draw-row"><span className="recent-position">{i+1}</span>{draw?<BallRow nums={draw.numbers} bonus={draw.bonus} size="small"/>:<span className="recent-missing">추첨 기록 없음</span>}</li>})}
          </ol>
         </details>
        </section>
