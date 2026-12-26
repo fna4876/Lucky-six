@@ -48,3 +48,30 @@ Google OAuth ID 토큰 서명·발급자·대상·만료·nonce 검증과 state 
 - 실제 Google 계정 로그인, Neon 연결, 외부 호스팅, 기존 Sites DB 데이터 이전 및 대규모 부하 테스트는 미완료
 
 이 패키지는 실제 호스팅 설정 전의 독립 배포 준비본입니다.
+
+## Company growth prototype (v0.1)
+
+The home screen is now the company dashboard. Existing Google and guest sessions,
+player balances, historic lotto orders/results, and scratch orders remain in the
+same database; new tables use the `ls_` prefix. The legacy sales/reset endpoints
+are closed; existing prizes still settle according to their original rules.
+
+- Google accounts can found/join a cafe or convenience store (up to 8 members),
+  choose two short daily operations, earn GP and reputation, queue upgrades, and
+  request listing after seven settled days and cooperation requirements.
+- Separate seasonal IC accounts (10,000 each) trade system-quoted fictional
+  stocks. Price changes use public performance and reputation, capped at 5% in
+  the formula before price rounding. Volume does not affect the quote.
+- Korea time 09:00 = UTC 00:00; the persisted clock catches up missed days on
+  startup/request. The running process schedules the next boundary. Free hosts
+  can sleep; without a dedicated scheduler the draw may be finalized on wake.
+- New daily lottery: 300 VC, five tickets/day, fixed disclosed prizes. New 3x3
+  scratch: 500 VC, three/day; outcomes are fixed at purchase. No VC/GP/IC
+  transfers or cash payments. Old orders are retained.
+- Guests can try missions, browse, and play the side games, but cannot create
+  companies or trade. Google sign-in does not transfer guest assets.
+
+The prototype uses the existing Node HTTP server and database-wide transactional
+lock. Schema startup is additive and idempotent. Test with `npm test`,
+`npx tsc --noEmit`, and `npm run build` (local SQLite integration, PostgreSQL
+engine schema tests, and time-accelerated company/IPO/season tests).

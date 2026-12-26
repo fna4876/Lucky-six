@@ -26,7 +26,7 @@ function ClockText({ends,offset}:{ends:number,offset:number}){const [now,setNow]
 function localDate(n:number){return new Date(n).toLocaleString("ko-KR",{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"});}
 
 // A perspective renderer for a contained 3D particle system. Outcomes come from the shared server, not this visual.
-function Machine({spinning,reveal}:{spinning:boolean,reveal:number[]}){
+export function Machine({spinning,reveal}:{spinning:boolean,reveal:number[]}){
  const c=useRef<HTMLCanvasElement>(null);const spin=useRef(spinning);spin.current=spinning;
  const removed=useRef(reveal);removed.current=reveal;
  useEffect(()=>{
