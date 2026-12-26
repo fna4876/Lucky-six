@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {PGlite} from "@electric-sql/pglite";
 import {DAY,dayAt,closed,performance,reputation,quote,marketBp,fee,lotteryCounts,lotteryPrizes,scratchTiers} from "../lib/company.ts";
+import {SHIFT_MS,makePlan,replay,validMoves,type ShiftPlan,type Move} from "../lib/shift.ts";
 process.env.DB_PATH=":memory:";
 const {db,transaction,ready,postgresSchema,postgresSql}=await import("../server/db.ts");
 const {getCompany,postCompany,advance,companyError}=await import("../server/company-api.ts");
@@ -16,7 +17,34 @@ async function post(u:User,body:Record<string,unknown>,requestId:string=crypto.r
  try{const r=await transaction(()=>postCompany(u,{...body,requestId}));return {status:r.status,j:await r.json()}}catch(e){const r=companyError(e);if(!r)throw e;return {status:r.status,j:await r.json()}}
 }
 async function ok(u:User,body:Record<string,unknown>,requestId?:string){const r=await post(u,body,requestId);assert.equal(r.status,200,JSON.stringify(r.j));return r.j}
-async function work(u:User,k:string){const r=await ok(u,{action:"startMission",kind:k});assert.equal(r.questions.length,10);assert.equal(Object.hasOwn(r.questions[0],"answer"),false);const secret=await one<{questions:string}>("SELECT questions FROM ls_missions WHERE player=? AND day=? AND kind=?",u.player_id,dayAt(),k);const answers=JSON.parse(secret!.questions).map((q:{answer:number})=>q.answer);const p=await ok(u,{action:"submitMission",kind:k,token:r.token,answers});assert.equal(p.score,100);assert.equal(p.reward,2500);assert.equal((await post(u,{action:"submitMission",kind:k,token:r.token,answers})).status,409)}
+function perfect(plan:ShiftPlan):Move[]{return plan.orders.flatMap(o=>[...o.items.map((item,i)=>({t:o.at+200+i*150,op:"add" as const,item})),{t:o.at+200+o.items.length*150,op:"serve" as const}])}
+async function work(u:User,k:string){
+ const r=await ok(u,{action:"startShift",kind:k});assert.equal(r.plan.orders.length,8);
+ assert.equal(r.started,Date.now());const moves=perfect(r.plan);assert.ok(validMoves(moves));
+ const early=await post(u,{action:"finishShift",kind:k,token:r.token,moves});assert.equal(early.status,409);
+ const resume=await ok(u,{action:"startShift",kind:k});assert.equal(resume.token,r.token);
+ const orig=Date.now,now=Date.now();Date.now=()=>now+SHIFT_MS+500;
+ try{
+  const requestId="shift-"+r.token;const body={action:"finishShift",kind:k,token:r.token,moves};const p=await ok(u,body,requestId);assert.deepEqual(await ok(u,body,requestId),p);
+  assert.equal(p.score,100);assert.equal(p.served,8);assert.equal(p.reward,2500);assert.ok(p.after.p>=p.before.p);
+  assert.equal((await post(u,{action:"finishShift",kind:k,token:r.token,moves})).status,409);
+ }finally{Date.now=orig}
+}
+test("45-second ordering simulation: exact items, timing, mistakes, patience, combos and input limits",()=>{
+ const plan=makePlan("cafe",()=>0),moves=perfect(plan);
+ assert.equal(plan.orders.length,8);assert.ok(validMoves(moves));const result=replay(plan,moves);
+ assert.equal(result.served,8);assert.equal(result.bestCombo,8);assert.equal(result.score,100);assert.equal(result.missed,0);assert.ok(result.revenue>800);
+ const empty=replay(plan,[]);assert.equal(empty.missed,8);assert.equal(empty.score,0);
+ const bad:Move[]=[{t:100,op:"add",item:5},{t:300,op:"serve"},...moves.map(m=>m.t<5000?{...m,t:m.t+600}:m)];
+ assert.ok(validMoves(bad));const wrong=replay(plan,bad);assert.equal(wrong.mistakes,1);assert.equal(wrong.missed,0);assert.equal(wrong.served,8);assert.equal(wrong.score,95);assert.ok(wrong.satisfaction<100);
+ assert.equal(validMoves([{t:0,op:"add",item:0},{t:1,op:"serve"}]),false);
+ assert.equal(validMoves([{t:45000,op:"serve"}]),false);assert.equal(validMoves([{t:0,op:"add",item:6}]),false);
+ assert.equal(validMoves(Array.from({length:181},(_,i)=>({t:i*100,op:"clear"}))),false);
+ assert.equal(replay(plan,[{t:0,op:"add",item:0}],100).tray[0],0);
+ assert.equal(replay(plan,[{t:0,op:"add",item:0}],9000).tray.length,0);
+ const convenience=makePlan("store",()=>5);assert.equal(replay(convenience,perfect(convenience)).score,100);
+});
+
 test("additive migration is PostgreSQL-compatible and preserves legacy balances/history",async(t)=>{
  const pg=new PGlite();t.after(()=>pg.close());
  await pg.exec("CREATE TABLE players(id text PRIMARY KEY,nickname text NOT NULL,balance bigint NOT NULL DEFAULT 1000000,earned bigint NOT NULL DEFAULT 0,spent bigint NOT NULL DEFAULT 0,best bigint NOT NULL DEFAULT 1000000,created bigint NOT NULL,resets bigint NOT NULL DEFAULT 0)");
@@ -50,7 +78,7 @@ test("end-to-end company, 7-day IPO, season trading, rewards and legacy preserva
   await run("INSERT INTO lotto_orders(id,player,round,tickets,qty,cost,created) VALUES(?,?,?,?,?,?,?)","legacy",users.a.player_id,roundAt()-1,'[{"n":[1,2,3,4,5,6],"q":1}]',1,1000,now-10);
   await run("INSERT INTO scratch_orders(id,player,type,qty,prizes,cost,total,created) VALUES(?,?,?,?,?,?,?,?)","legacy-s",users.a.player_id,500,1,"[500]",500,500,now-10);
   assert.equal((await get(users.a)).me.balance,1012845);assert.equal((await get(users.a)).me.balance,1012845);
-  assert.equal((await post(users.guest,{action:"create",name:"게스트 기업",industry:"cafe"})).status,403);
+  assert.equal((await post(users.guest,{action:"create",name:"게스트 기업",industry:"cafe"})).status,403);assert.equal((await post(users.guest,{action:"startShift",kind:"product"})).status,403);
   await ok(users.a,{action:"create",name:"테스트 카페",industry:"cafe",intro:"테스트"});
   const c=(await get(users.a)).company;assert.ok(c);assert.equal(c.gp,0);assert.equal(c.rep,40);
   await ok(users.b,{action:"apply",company:c.id});
@@ -71,7 +99,7 @@ test("end-to-end company, 7-day IPO, season trading, rewards and legacy preserva
   await ok(users.a,{action:"scratchBuy"});await ok(users.a,{action:"scratchBuy"});assert.equal((await post(users.a,{action:"scratchBuy"})).status,400);
   for(let k=0;k<7;k++){
    const focus=(await get(users.a)).company.focus,other=["product","facility","brand"].find(v=>v!==focus)!;
-   for(const u of [users.a,users.b]){await work(u,focus);await work(u,other);assert.equal((await post(u,{action:"startMission",kind:["product","facility","brand"].find(v=>v!==focus&&v!==other)})).status,400)}
+   for(const u of [users.a,users.b]){await work(u,focus);await work(u,other);assert.equal((await post(u,{action:"startShift",kind:["product","facility","brand"].find(v=>v!==focus&&v!==other)})).status,400)}
    const own=(await get(users.a)).company;
    if(own.gp>=15&&own.product===0)await ok(users.a,{action:"upgrade",kind:"product"});
    else if(own.gp>=15&&own.facility===0)await ok(users.a,{action:"upgrade",kind:"facility"});

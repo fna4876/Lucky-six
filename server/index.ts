@@ -18,7 +18,7 @@ const server=createServer(async(req,res)=>{
  res.setHeader("X-Content-Type-Options","nosniff");res.setHeader("Referrer-Policy","no-referrer");res.setHeader("X-Frame-Options","DENY");
  try{
   const url=new URL(req.url||"/",origin),path=url.pathname,method=req.method||"GET";
-  if(path==="/healthz"&&method==="GET")return json(res,200,{ok:true,release:"company-v0.1"});
+  if(path==="/healthz"&&method==="GET")return json(res,200,{ok:true,release:"company-v0.2-shift"});
   if(path==="/api/auth/status"&&method==="GET")return json(res,200,{provider:(await session(req))?.provider??null,googleEnabled});
   if(path==="/auth/google"&&method==="GET")return await beginGoogle(req,res);
   if(path==="/auth/google/callback"&&method==="GET")return await finishGoogle(req,res,url);

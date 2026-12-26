@@ -2,7 +2,8 @@ import {randomInt,randomUUID} from "node:crypto";
 import {db} from "./db.ts";
 import {ensurePlayer,settleLegacy} from "./game-api.ts";
 import {rankTicket} from "../lib/game.ts";
-import {DAY,dayAt,closed,kinds,kindName,performance,reputation,marketBp,quote,fee,IPO_PRICE,IC_START,LOTTO_PRICE,LOTTO_LIMIT,SCRATCH_PRICE,SCRATCH_LIMIT,lotteryPrizes,scratchTiers,seasonAt,seasonStart,type Kind,type PrivateQuestion} from "../lib/company.ts";
+import {DAY,dayAt,closed,kinds,kindName,performance,reputation,marketBp,quote,fee,IPO_PRICE,IC_START,LOTTO_PRICE,LOTTO_LIMIT,SCRATCH_PRICE,SCRATCH_LIMIT,lotteryPrizes,scratchTiers,seasonAt,seasonStart,type Kind} from "../lib/company.ts";
+import {SHIFT_MS,SHIFT_GRACE,makePlan,isPlan,validMoves,replay,type ShiftPlan} from "../lib/shift.ts";
 type Arg=string|number|null;
 const one=<T>(sql:string,...args:Arg[])=>db().prepare(sql).bind(...args).first<T>();
 const all=async<T>(sql:string,...args:Arg[]) => (await db().prepare(sql).bind(...args).all<T>()).results;
@@ -44,15 +45,14 @@ async function debitVC(id:string,amount:number,reason:string){
  await ledger("VC",id,-amount,reason)
 }
 function shuffled<T>(xs:T[]){const a=[...xs];for(let i=a.length-1;i>0;i--){const j=randomInt(i+1);[a[i],a[j]]=[a[j],a[i]]}return a}
-function questions(industry:string,k:Kind):PrivateQuestion[]{
- const products=industry==="cafe"?["아메리카노","라떼","차","샌드위치","쿠키"]:["우유","도시락","생수","빵","과자"];
- const make=(text:string,answer:string,wrong:string[])=>{const options=shuffled([answer,...wrong]);return {text,options,answer:options.indexOf(answer)}};
- if(k==="product")return Array.from({length:10},()=>{const product=products[randomInt(products.length)],qty=randomInt(1,5),other=products.filter(p=>p!==product)[randomInt(4)];return make(`주문서: ${product} ${qty}개. 올바른 준비 항목은?`,`${product} ${qty}개`,[`${product} ${qty+1}개`,`${other} ${qty}개`])});
- if(k==="facility")return Array.from({length:10},()=>{const actual=randomInt(1,8),standard=randomInt(1,8);return make(`품질 기준: 검사값 ${standard} 이하. 측정값은 ${actual}입니다.`,actual<=standard?"정상":"불량",[actual<=standard?"불량":"정상"])});
- const pool=[["주문 내용과 받은 상품이 달라요.","주문을 확인하고 교환을 안내한다","문의 내용을 무시한다","다른 고객에게 책임을 돌린다"],["영업시간을 알고 싶어요.","안내된 영업시간을 알려준다","확인하지 않고 답한다","다른 상품 구매를 요구한다"],["배송이 지연됐어요.","상태를 확인하고 예상 일정을 안내한다","무조건 즉시 도착한다고 약속한다","문의 기록을 삭제한다"],["상품이 파손됐어요.","상태 확인 후 교환 절차를 안내한다","파손이 없었다고 단정한다","추가 구매만 권한다"],["결제 내역을 확인하고 싶어요.","본인 확인 후 해당 내역을 안내한다","타인의 내역을 보여준다","비밀번호를 요구한다"]];
- return shuffled([...pool,...pool]).map(([text,a,b,c])=>make(text,a,[b,c]))
+async function companyPreview(c:Company,day:number){
+ const ms=await members(c.id,day),missions=await all<Mission>("SELECT * FROM ls_missions WHERE company=? AND day=?",c.id,day);
+ let sum=0,focused=0,active=0;
+ for(const m of ms){const arr=missions.filter(x=>x.player===m.player&&x.paid);sum+=arr.reduce((s,x)=>s+x.score,0)/2;if(arr.some(x=>x.kind===c.focus))focused++;if(arr.length)active++}
+ const q=ms.length?sum/ms.length:0,f=ms.length?focused/ms.length*100:0,p=performance(q,f,c[c.focus]);
+ return {p,rep:reputation(c.rep,p),gp:Math.floor(p/10),q,f,active,members:ms.length};
 }
-const publicQuestions=(list:PrivateQuestion[])=>list.map(({text,options})=>({text,options}));
+function storedPlan(s:string|null):ShiftPlan|null {if(!s)return null;try{const data=parse<unknown>(s);return isPlan(data)?data:null}catch{return null}}
 async function eligibility(c:Company,day:number){
  const days=await all<Daily>("SELECT * FROM ls_company_days WHERE company=? AND day>=? AND day<? ORDER BY day DESC",c.id,day-7,day);
  const avg=days.length?days.reduce((s,d)=>s+d.p,0)/days.length:0;
@@ -173,9 +173,9 @@ async function getState(u:User,clock:Clock){
  const history=await all<Daily>("SELECT * FROM ls_company_days WHERE day>=? ORDER BY day DESC",day-7);
  const counts=await all<{company:string;n:number}>("SELECT company,COUNT(*) AS n FROM ls_members WHERE start_day<=? AND (end_day IS NULL OR end_day>?) GROUP BY company",day,day);
  const lookup=(c:Company)=>({...pub(c),members:counts.find(x=>x.company===c.id)?.n??0,last:history.find(x=>x.company===c.id)??null});
- const me=c?{...lookup(c),isFounder:c.founder===id,leaving:mem?.end_day===day+1,eligibility:await eligibility(c,day),membersList:(await members(c.id,day)).map(m=>({id:m.id,name:m.nickname,founder:m.player===c.founder,me:m.player===id,leaving:m.end_day===day+1})),upgrades:await all("SELECT kind,level,effective_day FROM ls_upgrades WHERE company=? AND applied=0",c.id),applications:c.founder===id?await all("SELECT a.id,p.nickname FROM ls_applications a JOIN players p ON p.id=a.player WHERE a.company=? AND a.status='pending' ORDER BY a.created",c.id):[],history:history.filter(d=>d.company===c.id)}:null;
+ const me=c?{...lookup(c),preview:await companyPreview(c,day),isFounder:c.founder===id,leaving:mem?.end_day===day+1,eligibility:await eligibility(c,day),membersList:(await members(c.id,day)).map(m=>({id:m.id,name:m.nickname,founder:m.player===c.founder,me:m.player===id,leaving:m.end_day===day+1})),upgrades:await all("SELECT kind,level,effective_day FROM ls_upgrades WHERE company=? AND applied=0",c.id),applications:c.founder===id?await all("SELECT a.id,p.nickname FROM ls_applications a JOIN players p ON p.id=a.player WHERE a.company=? AND a.status='pending' ORDER BY a.created",c.id):[],history:history.filter(d=>d.company===c.id)}:null;
  const missionRows=await all<Mission>("SELECT * FROM ls_missions WHERE player=? AND day=?",id,day);
- const myMissions=missionRows.map(x=>({kind:x.kind,score:x.score,attempts:x.attempts,completed:!!x.paid,active:!!x.token}));
+ const myMissions=missionRows.map(x=>({kind:x.kind,score:x.score,attempts:x.attempts,completed:!!x.paid,active:!!x.token&&!!storedPlan(x.questions)&&!!x.started&&Date.now()<=x.started+SHIFT_MS+SHIFT_GRACE}));
  const draws=(await all<Lottery>("SELECT * FROM ls_lottery ORDER BY day DESC LIMIT 10")).map(r=>({...r,numbers:parse<number[]>(r.numbers)}));
  const tickets=(await all<LottoTicket>("SELECT * FROM ls_tickets WHERE player=? ORDER BY day DESC,id LIMIT 100",id)).map(t=>({...t,numbers:parse<number[]>(t.numbers),player:undefined}));
  const scratches=(await all<Scratch>("SELECT * FROM ls_scratch WHERE player=? ORDER BY day DESC,id LIMIT 60",id)).map(scratchPublic);
@@ -196,9 +196,8 @@ function clean(v:unknown,max:number,min=0){const s=String(v??"").trim().normaliz
 function nums(v:unknown):number[]{if(!Array.isArray(v)||v.length!==6||new Set(v).size!==6||!v.every(n=>typeof n==="number"&&Number.isInteger(n)&&n>=1&&n<=45))fail("서로 다른 번호 6개를 골라주세요.");return [...v].sort((a,b)=>a-b)}
 async function action(u:User,body:Record<string,unknown>,clock:Clock){
  const id=u.player_id,day=clock.day,season=seasonAt(day,clock.first_day),act=body.action;
- if(act==="practice"){const k=kind(body.kind);return {questions:questions(body.industry==="store"?"store":"cafe",k)}}
  // No writes during the daily close except revealing existing immutable results.
- if(closed()&&act!=="scratchReveal")fail("09시 정산 중입니다. 09:05 이후 다시 시도하세요.",409);
+ if(closed()&&act!=="scratchReveal"&&act!=="finishShift"&&act!=="startShift")fail("09시 정산 중입니다. 09:05 이후 다시 시도하세요.",409);
  if(act==="create"){
   google(u);if(await membership(id,day)||await futureMembership(id,day))fail("이미 가입한 회사가 있습니다.",409);
   const old=await one("SELECT id FROM ls_members WHERE player=? LIMIT 1",id);if(old)fail("회사를 다시 만들려면 운영 지원이 필요합니다.",409);
@@ -245,25 +244,36 @@ async function action(u:User,body:Record<string,unknown>,clock:Clock){
   if(c.gp<cost)fail("회사 성장점이 부족합니다.");
   await run("UPDATE ls_companies SET gp=gp-? WHERE id=?",cost,c.id);await run("INSERT INTO ls_upgrades(id,company,kind,level,effective_day,cost) VALUES(?,?,?,?,?,?)",uid(),c.id,k,level,day+1,cost);await ledger("GP",c.id,-cost,"업그레이드 "+k);return {ok:true}
  }
- if(act==="startMission"||act==="submitMission"){
+ if(act==="startShift"||act==="finishShift"){
   google(u);const {c}=await requireMember(u,day),k=kind(body.kind);
   const old=await one<Mission>("SELECT * FROM ls_missions WHERE player=? AND day=? AND kind=?",id,day,k);
-  if(act==="startMission"){
-   if(old?.token&&old.questions)return {token:old.token,questions:publicQuestions(parse(old.questions))};
-   if(old&&old.attempts>=2)fail("이 업무의 시도 횟수를 모두 사용했습니다.");
-   if(!old){const count=await one<{n:number}>("SELECT COUNT(*) AS n FROM ls_missions WHERE player=? AND day=?",id,day);if((count?.n??0)>=2)fail("하루 최대 두 종류의 업무를 선택할 수 있습니다.")}
-   const token=uid(),qs=questions(c.industry,k);
-   if(old)await run("UPDATE ls_missions SET token=?,questions=?,started=? WHERE player=? AND day=? AND kind=?",token,JSON.stringify(qs),Date.now(),id,day,k);
-   else await run("INSERT INTO ls_missions(player,company,day,kind,token,questions,started) VALUES(?,?,?,?,?,?,?)",id,c.id,day,k,token,JSON.stringify(qs),Date.now());
-   return {token,questions:publicQuestions(qs)}
+  if(act==="startShift"){
+   const existing=storedPlan(old?.questions??null),now=Date.now();
+   if(old?.token&&existing&&old.started!==null&&now<=old.started+SHIFT_MS+SHIFT_GRACE)
+    return {token:old.token,plan:existing,started:old.started,serverTime:now,kind:k};
+   if(closed())fail("09시 정산 중입니다. 09:05 이후 다시 시도하세요.",409);
+   if(old&&old.attempts>=2)fail("오늘 이 교대의 시도 횟수를 모두 사용했습니다.");
+   if(now+SHIFT_MS>= (day+1)*DAY-60000)fail("정산 전에는 새 교대를 시작할 수 없어요. 09:05 이후에 시작하세요.",409);
+   if(!old){const count=await one<{n:number}>("SELECT COUNT(*) AS n FROM ls_missions WHERE player=? AND day=?",id,day);if((count?.n??0)>=2)fail("하루 최대 두 교대에 기여할 수 있습니다.")}
+   const other=await one<Mission>("SELECT * FROM ls_missions WHERE player=? AND day=? AND kind<>? AND token IS NOT NULL",id,day,k);
+   if(other&&storedPlan(other.questions)&&other.started!==null&&now<=other.started+SHIFT_MS+SHIFT_GRACE)fail("진행 중인 교대를 먼저 마쳐 주세요.",409);
+   const token=uid(),plan=makePlan(c.industry==="store"?"store":"cafe",randomInt);
+   if(old)await run("UPDATE ls_missions SET token=?,questions=?,started=?,attempts=attempts+1 WHERE player=? AND day=? AND kind=?",token,JSON.stringify(plan),now,id,day,k);
+   else await run("INSERT INTO ls_missions(player,company,day,kind,token,questions,started,attempts) VALUES(?,?,?,?,?,?,?,1)",id,c.id,day,k,token,JSON.stringify(plan),now);
+   return {token,plan,started:now,serverTime:Date.now(),kind:k}
   }
-  if(!old?.token||old.token!==body.token||!old.questions)fail("유효한 업무를 먼저 시작하세요.",409);
-  const qs=parse<PrivateQuestion[]>(old.questions),answers=body.answers;
-  if(!Array.isArray(answers)||answers.length!==10||!answers.every((x,i)=>typeof x==="number"&&Number.isInteger(x)&&x>=0&&x<qs[i].options.length))fail("모든 문제에 답해주세요.");
-  const score=qs.reduce((s,q,i)=>s+(q.answer===answers[i]?10:0),0),best=Math.max(old.score,score),paid=old.paid||best>=70;
-  await run("UPDATE ls_missions SET attempts=attempts+1,score=?,paid=?,token=NULL,questions=NULL WHERE player=? AND day=? AND kind=?",best,paid?1:0,id,day,k);
-  if(paid&&!old.paid)await creditVC(id,2500,"업무 "+day+" "+k);
-  return {score,best,reward:paid&&!old.paid?2500:0,completed:!!paid}
+  const plan=storedPlan(old?.questions??null);
+  if(!old?.token||old.token!==body.token||!plan||old.started===null||old.company!==c.id)fail("유효한 교대를 먼저 시작하세요.",409);
+  const elapsed=Date.now()-old.started;
+  if(elapsed<SHIFT_MS)fail("45초 교대 시간이 아직 끝나지 않았어요.",409);
+  if(elapsed>SHIFT_MS+SHIFT_GRACE)fail("교대 기록 제출 시간이 지났어요.",409);
+  if(!validMoves(body.moves))fail("조작 기록이 올바르지 않습니다.");
+  const result=replay(plan,body.moves),score=result.score,best=Math.max(old.score,score),paid=old.paid||best>=70;
+  const before=await companyPreview(c,day);
+  await run("UPDATE ls_missions SET score=?,paid=?,token=NULL,questions=NULL WHERE player=? AND day=? AND kind=?",best,paid?1:0,id,day,k);
+  const reward=paid&&!old.paid?2500:0;
+  if(reward)await creditVC(id,reward,"매장 교대 "+day+" "+k);
+  return {...result,best,reward,completed:!!paid,before,after:await companyPreview(c,day)}
  }
  if(act==="trade"){
   google(u);const a=await accountFor(u,clock,true);if(!a)fail("계정 생성 24시간 경과와 업무 완료 기록이 필요합니다.",403);

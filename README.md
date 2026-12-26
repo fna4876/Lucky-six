@@ -75,3 +75,27 @@ The prototype uses the existing Node HTTP server and database-wide transactional
 lock. Schema startup is additive and idempotent. Test with `npm test`,
 `npx tsc --noEmit`, and `npm run build` (local SQLite integration, PostgreSQL
 engine schema tests, and time-accelerated company/IPO/season tests).
+
+## Shop operation prototype (v0.2)
+
+The quiz mission routes were replaced by a 45-second tap-to-prepare / serve game.
+Eight customer orders arrive five seconds apart; each has nine seconds of
+patience. Wrong trays cost five score points, missed customers cost their order's
+score. A successful delivery increases display-only sales and combo. The
+server stores the generated plan and start time, checks bounded ordered input
+events (90 ms minimum spacing), replays the simulation and awards at most
+2,500 VC per qualifying shift. A shift consumes an attempt when started.
+Two shift categories can contribute daily, two starts per category. One game
+serves both industries and all focus categories for now. Prior mission scores
+and company settlement formulas are retained; any unfinished old quiz is
+replaced by a shop shift. Client inputs can still be automated: this is basic
+consistency/duplicate protection, not proof of human play.
+
+Anonymous play needs no account. Tutorial shop levels (one level per 12 served
+orders), best score and served count are local to the browser and cannot
+transfer into ranked companies or VC/IC. Authenticated users without a company
+can use the same practice mode. Company members see estimated team performance,
+reputation and GP at the next settlement; no actual GP is awarded twice.
+Real results are accepted only after 45 seconds and within the two-minute
+submission grace; the in-progress actions are preserved in session storage.
+The 28-day season and existing side-game odds/limits are unchanged.
