@@ -1,5 +1,5 @@
 // The same deterministic game simulation runs on the client and trusted server.
-export const SHIFT_MS=45000, SHIFT_GRACE=120000, TAP_INTERVAL=90, ORDER_COUNT=8, MAX_EVENTS=180;
+export const SHIFT_MS=45000, SHIFT_GRACE=120000, TAP_INTERVAL=1, ORDER_COUNT=8, MAX_EVENTS=180;
 export const supplies={
  cafe:[{name:"컵",icon:"🥤"},{name:"커피",icon:"☕"},{name:"우유",icon:"🥛"},{name:"얼음",icon:"🧊"},{name:"시럽",icon:"🍯"},{name:"쿠키",icon:"🍪"}],
  store:[{name:"우유",icon:"🥛"},{name:"빵",icon:"🥐"},{name:"샌드위치",icon:"🥪"},{name:"음료",icon:"🧃"},{name:"과자",icon:"🍪"},{name:"과일",icon:"🍎"}]

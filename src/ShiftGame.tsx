@@ -43,8 +43,8 @@ export default function ShiftGame({session,practice,submit,onExit,onAgain,compan
  }
  useEffect(()=>{if(time>=SHIFT_MS+300&&!attempted.current){attempted.current=true;void finish()}},[time]);
  function move(op:Move["op"],item?:number){
-  const t=elapsed(),list=movesRef.current,last=list.at(-1)?.t??-TAP_INTERVAL;
-  if(t>=SHIFT_MS||t-last<TAP_INTERVAL||list.length>=MAX_EVENTS)return;
+  const list=movesRef.current,last=list.at(-1)?.t??-TAP_INTERVAL,t=Math.max(elapsed(),last+TAP_INTERVAL);
+  if(t>=SHIFT_MS||list.length>=MAX_EVENTS)return;
   const st=replay(session.plan,list,t);if(!st.active||op==="add"&&st.tray.length>=6||op!=="add"&&!st.tray.length)return;
   const next=[...list,{t,op,...(op==="add"?{item}: {})}];movesRef.current=next;setMoves(next);setTime(t);if(!practice)storeMoves(session.token,next);
  }

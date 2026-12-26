@@ -83,7 +83,7 @@ Eight customer orders arrive five seconds apart; each has nine seconds of
 patience. Wrong trays cost five score points, missed customers cost their order's
 score. A successful delivery increases display-only sales and combo. The
 server stores the generated plan and start time, checks bounded ordered input
-events (90 ms minimum spacing), replays the simulation and awards at most
+events (strictly increasing millisecond timestamps), replays the simulation and awards at most
 2,500 VC per qualifying shift. A shift consumes an attempt when started.
 Two shift categories can contribute daily, two starts per category. One game
 serves both industries and all focus categories for now. Prior mission scores

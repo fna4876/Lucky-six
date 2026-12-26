@@ -34,10 +34,11 @@ test("45-second ordering simulation: exact items, timing, mistakes, patience, co
  const plan=makePlan("cafe",()=>0),moves=perfect(plan);
  assert.equal(plan.orders.length,8);assert.ok(validMoves(moves));const result=replay(plan,moves);
  assert.equal(result.served,8);assert.equal(result.bestCombo,8);assert.equal(result.score,100);assert.equal(result.missed,0);assert.ok(result.revenue>800);
+ const rapid=plan.orders.flatMap(o=>[...o.items.map((item,i)=>({t:o.at+100+i,op:"add" as const,item})),{t:o.at+100+o.items.length,op:"serve" as const}]);assert.ok(validMoves(rapid));assert.equal(replay(plan,rapid).served,8);
  const empty=replay(plan,[]);assert.equal(empty.missed,8);assert.equal(empty.score,0);
  const bad:Move[]=[{t:100,op:"add",item:5},{t:300,op:"serve"},...moves.map(m=>m.t<5000?{...m,t:m.t+600}:m)];
  assert.ok(validMoves(bad));const wrong=replay(plan,bad);assert.equal(wrong.mistakes,1);assert.equal(wrong.missed,0);assert.equal(wrong.served,8);assert.equal(wrong.score,95);assert.ok(wrong.satisfaction<100);
- assert.equal(validMoves([{t:0,op:"add",item:0},{t:1,op:"serve"}]),false);
+ assert.equal(validMoves([{t:0,op:"add",item:0},{t:0,op:"serve"}]),false);
  assert.equal(validMoves([{t:45000,op:"serve"}]),false);assert.equal(validMoves([{t:0,op:"add",item:6}]),false);
  assert.equal(validMoves(Array.from({length:181},(_,i)=>({t:i*100,op:"clear"}))),false);
  assert.equal(replay(plan,[{t:0,op:"add",item:0}],100).tray[0],0);
