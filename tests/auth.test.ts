@@ -1,0 +1,50 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {generateKeyPairSync,sign} from "node:crypto";
+import {spawn} from "node:child_process";
+import {mkdtempSync,rmSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {once} from "node:events";
+process.env.DB_PATH=":memory:";
+const {verifyGoogleIdToken}=await import("../server/auth.ts");
+const {privateKey,publicKey}=generateKeyPairSync("rsa",{modulusLength:2048});
+const jwk={...publicKey.export({format:"jwk"}),kid:"test",alg:"RS256",use:"sig"};
+const now=1800000000,nonce="test-nonce",audience="example-app";
+const makeJwt=(overrides:Record<string,unknown>={})=>{
+ const h=Buffer.from(JSON.stringify({alg:"RS256",kid:"test"})).toString("base64url");
+ const p=Buffer.from(JSON.stringify({iss:"https://accounts.google.com",aud:audience,sub:"1234567",exp:now+600,iat:now-1,nonce,...overrides})).toString("base64url");
+ return h+"."+p+"."+sign("RSA-SHA256",Buffer.from(h+"."+p),privateKey).toString("base64url")
+};
+test("Google ID token validates signature, issuer, audience, expiry, nonce",async()=>{
+ const opt={audience,now,keys:[jwk]};
+ const jwt=makeJwt();assert.equal(await verifyGoogleIdToken(jwt,nonce,opt),"1234567");
+ for(const bad of [{aud:"wrong"},{nonce:"wrong"},{exp:now-1},{iss:"https://fake.example"},{sub:""}])await assert.rejects(verifyGoogleIdToken(makeJwt(bad),nonce,opt));
+ await assert.rejects(verifyGoogleIdToken(jwt.slice(0,jwt.lastIndexOf(".")+1)+Buffer.from("fake").toString("base64url"),nonce,opt));
+});
+test("Guest sessions, profile, virtual-money purchase and CSRF protection",async(t)=>{
+ const dir=mkdtempSync(join(tmpdir(),"lucky-six-")),port=28792,origin="http://127.0.0.1:"+port,db=join(dir,"test.sqlite");
+ const child=spawn(process.execPath,["server/index.ts"],{env:{...process.env,PORT:String(port),APP_ORIGIN:origin,DB_PATH:db,GOOGLE_CLIENT_ID:"fake-client",GOOGLE_CLIENT_SECRET:"fake-secret",NODE_ENV:"test"},stdio:["ignore","pipe","pipe"]});
+ let errors="";child.stderr.on("data",d=>errors+=String(d));t.after(async()=>{if(child.exitCode===null){child.kill();await once(child,"exit")}rmSync(dir,{recursive:true,force:true})});
+ let ready=false;for(let i=0;i<80;i++){try{if((await fetch(origin+"/healthz")).ok){ready=true;break}}catch{}await new Promise(r=>setTimeout(r,50));}
+ assert.ok(ready,errors);
+ const call=(path:string,opt:RequestInit={})=>fetch(origin+path,{redirect:"manual",...opt});
+ assert.equal((await call("/api/game")).status,401);
+ assert.equal((await call("/api/auth/guest",{method:"POST",headers:{Origin:"https://other.example"}})).status,403);
+ const create=async()=>{const r=await call("/api/auth/guest",{method:"POST",headers:{Origin:origin}});assert.equal(r.status,200);const c=r.headers.get("set-cookie")!;assert.match(c,/HttpOnly/);assert.match(c,/SameSite=Lax/);return c.split(";")[0]};
+ const a=await create(),b=await create();assert.notEqual(a,b);
+ const get=async(cookie:string)=>(await call("/api/game",{headers:{Cookie:cookie}})).json();
+ const a1=await get(a),b1=await get(b);assert.equal(a1.me.balance,1000000);assert.equal(b1.me.balance,1000000);assert.ok(a1.me.nickname.length>=2);assert.ok(b1.me.nickname.length>=2);
+ const post=async(cookie:string,body:unknown)=>call("/api/game",{method:"POST",headers:{Cookie:cookie,Origin:origin,"Content-Type":"application/json"},body:JSON.stringify(body)});
+ assert.equal((await post(a,{action:"nickname",nickname:"테스트토끼"})).status,200);
+ assert.equal((await get(a)).me.nickname,"테스트토끼");
+ assert.equal((await get(b)).me.nickname,b1.me.nickname);
+ assert.equal((await post(a,{action:"buy",round:a1.round,qty:1,mode:"manual",nums:[1,2,3,4,5,6]})).status,200);
+ assert.equal((await get(a)).me.balance,999000);assert.equal((await get(b)).me.balance,1000000);
+ const sr=await post(b,{action:"scratch",qty:1,type:500});assert.equal(sr.status,200);const order=await sr.json();assert.equal((await post(a,{action:"reveal",order:order.order})).status,404);
+ assert.equal((await post(b,{action:"reveal",order:order.order})).status,200);
+ const recovered=await get(a);assert.equal(recovered.me.nickname,"테스트토끼");assert.equal(recovered.orders.length,1);
+ const auth=await call("/auth/google");assert.equal(auth.status,303);const u=new URL(auth.headers.get("location")!);assert.equal(u.origin,"https://accounts.google.com");assert.equal(u.searchParams.get("code_challenge_method"),"S256");assert.equal(u.searchParams.get("redirect_uri"),origin+"/auth/google/callback");assert.ok(u.searchParams.get("nonce"));assert.ok(u.searchParams.get("state"));
+ assert.match((await call("/auth/google/callback?state=forged&code=fake")).headers.get("location")!,/google_state/);
+ assert.equal((await call("/api/auth/logout",{method:"POST",headers:{Cookie:a,Origin:origin}})).status,200);assert.equal((await call("/api/game",{headers:{Cookie:a}})).status,401);assert.equal((await call("/api/game",{headers:{Cookie:b}})).status,200);
+});
